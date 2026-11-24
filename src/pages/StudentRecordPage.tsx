@@ -36,6 +36,11 @@ import {
 } from '../services/schoolAdminService';
 import { useUser } from '../context/UserContext';
 import { EthiopianDatePicker } from '../components/EthiopianDatePicker';
+import { exportToExcel } from '../utils/exportUtils';
+import { buildStudentRecordPdf } from '../utils/studentRecordPdf';
+import { buildStudentRecordExportSheet, studentRecordFilename } from '../utils/studentRecordExport';
+import { printStudentRecord } from '../utils/studentRecordPrint';
+import { StudentRecordDownloadDialog, type StudentRecordDownloadFormat } from '../components/StudentRecordDownloadDialog';
 
 const displayValue = (value?: string | number | null) => {
   if (value === null || value === undefined || String(value).trim() === '') return '—';
@@ -85,10 +90,57 @@ export const StudentRecordPage = () => {
   const [isEditing, setIsEditing] = useState(false);
   const [saving, setSaving] = useState(false);
   const [recordStudentId, setRecordStudentId] = useState<string | null>(null);
-  const [outputError, setOutputError] = useState<string | null>(null);
-  const [downloadStudentId, setDownloadStudentId] = useState<string | null>(null);
-  const [outputAction, setOutputAction] = useState<string | null>(null);
+  const [isPrinting, setIsPrinting] = useState(false);
+  const [showDownloadDialog, setShowDownloadDialog] = useState(false);
+  const [busyDownloadFormat, setBusyDownloadFormat] = useState<StudentRecordDownloadFormat | null>(null);
+  const [downloadError, setDownloadError] = useState<string | null>(null);
   const outputControllerRef = useRef<AbortController | null>(null);
+
+  const handlePrint = async () => {
+    if (!record || isPrinting) return;
+    setIsPrinting(true);
+    const controller = new AbortController();
+    outputControllerRef.current = controller;
+    try {
+      await printStudentRecord(record, controller.signal);
+    } catch (err: any) {
+      if (err?.name !== 'AbortError') {
+        alert(uiError(err?.message || 'Failed to print record'));
+      }
+    } finally {
+      setIsPrinting(false);
+      outputControllerRef.current = null;
+    }
+  };
+
+  const handleSelectDownloadFormat = async (format: StudentRecordDownloadFormat) => {
+    if (!record || busyDownloadFormat) return;
+    setBusyDownloadFormat(format);
+    setDownloadError(null);
+    try {
+      const sheet = buildStudentRecordExportSheet(record);
+      const filename = studentRecordFilename(record);
+      if (format === 'pdf') {
+        const blob = await buildStudentRecordPdf(sheet);
+        const url = URL.createObjectURL(blob);
+        const link = document.createElement('a');
+        link.href = url;
+        link.download = `${filename}.pdf`;
+        link.style.display = 'none';
+        document.body.appendChild(link);
+        link.click();
+        document.body.removeChild(link);
+        setTimeout(() => URL.revokeObjectURL(url), 1000);
+      } else {
+        exportToExcel([sheet], filename);
+      }
+      setShowDownloadDialog(false);
+    } catch (err: any) {
+      setDownloadError(uiError(err?.message || 'Failed to download record'));
+    } finally {
+      setBusyDownloadFormat(null);
+    }
+  };
 
   const gregToEthStr = (dateStr?: string | null): string => {
     if (!dateStr || Number.isNaN(Date.parse(dateStr))) return '';
@@ -247,9 +299,10 @@ export const StudentRecordPage = () => {
       setError(null);
       setRecord(null);
       setRecordStudentId(null);
-      setOutputError(null);
-      setDownloadStudentId(null);
-      setOutputAction(null);
+      setShowDownloadDialog(false);
+      setBusyDownloadFormat(null);
+      setDownloadError(null);
+      setIsPrinting(false);
       try {
         const res = await getStudentAdmissionRecord(studentId);
         if (!cancelled) {
@@ -345,9 +398,35 @@ export const StudentRecordPage = () => {
       >
         <ArrowLeft size={14} />{uiText("Back")}</button>
 
-      <div>
-        <h1 className="text-3xl font-black text-slate-900 dark:text-white tracking-tight">{uiText("Student Admission Record")}</h1>
-        <p className="text-slate-500 dark:text-slate-400 mt-1 text-sm">{uiText("Complete admission details filled during student registration")}</p>
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <div>
+          <h1 className="text-3xl font-black text-slate-900 dark:text-white tracking-tight">{uiText("Student Admission Record")}</h1>
+          <p className="text-slate-500 dark:text-slate-400 mt-1 text-sm">{uiText("Complete admission details filled during student registration")}</p>
+        </div>
+        {record && (
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              disabled={isPrinting}
+              onClick={handlePrint}
+              className="px-3.5 py-2 bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700 rounded-xl text-xs font-bold transition-all flex items-center gap-2 cursor-pointer disabled:opacity-50"
+              title={uiText("Print Admission Record")}
+            >
+              {isPrinting ? <Loader2 size={14} className="animate-spin text-blue-600" /> : <Printer size={14} />}
+              {uiText("Print")}
+            </button>
+            <button
+              type="button"
+              disabled={busyDownloadFormat !== null}
+              onClick={() => setShowDownloadDialog(true)}
+              className="px-3.5 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-bold transition-all flex items-center gap-2 shadow-lg shadow-emerald-500/20 cursor-pointer disabled:opacity-50"
+              title={uiText("Download Admission Record")}
+            >
+              {busyDownloadFormat ? <Loader2 size={14} className="animate-spin text-white" /> : <Download size={14} />}
+              {uiText("Download")}
+            </button>
+          </div>
+        )}
       </div>
 
       {loading ? (
@@ -414,6 +493,30 @@ export const StudentRecordPage = () => {
               <div className="flex items-center gap-2 flex-wrap">
                 <span className="px-3 py-1 rounded-full text-[10px] font-black uppercase tracking-wider border bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-700 w-fit">{uiText("Status: ")}{uiText(applicationStatusLabel)}
                 </span>
+                {record && !isEditing && (
+                  <>
+                    <button
+                      type="button"
+                      disabled={isPrinting}
+                      onClick={handlePrint}
+                      className="px-3 py-2 bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700 rounded-xl text-xs font-bold transition-all flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                      title={uiText("Print Admission Record")}
+                    >
+                      {isPrinting ? <Loader2 size={14} className="animate-spin text-blue-600" /> : <Printer size={14} />}
+                      {uiText("Print")}
+                    </button>
+                    <button
+                      type="button"
+                      disabled={busyDownloadFormat !== null}
+                      onClick={() => setShowDownloadDialog(true)}
+                      className="px-3 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-bold transition-all flex items-center gap-1.5 shadow-lg shadow-emerald-500/20 cursor-pointer disabled:opacity-50"
+                      title={uiText("Download Admission Record")}
+                    >
+                      {busyDownloadFormat ? <Loader2 size={14} className="animate-spin text-white" /> : <Download size={14} />}
+                      {uiText("Download")}
+                    </button>
+                  </>
+                )}
                 {canEdit && !isEditing && (
                   <button
                     type="button"
@@ -1077,6 +1180,21 @@ export const StudentRecordPage = () => {
           </div>
         </div>
       )}
+      {/* Download modal dialog */}
+      {showDownloadDialog && (
+        <StudentRecordDownloadDialog
+          busyFormat={busyDownloadFormat}
+          error={downloadError}
+          onClose={() => {
+            if (!busyDownloadFormat) {
+              setShowDownloadDialog(false);
+              setDownloadError(null);
+            }
+          }}
+          onSelect={handleSelectDownloadFormat}
+        />
+      )}
+
       {/* Hidden file input for re-uploading documents */}
       <input
         type="file"
