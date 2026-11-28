@@ -4,17 +4,27 @@ import { AlertCircle, Download, FileSpreadsheet, FileText, Loader2, X } from 'lu
 import { uiText } from '../localization';
 
 export type StudentRecordDownloadFormat = 'pdf' | 'excel';
+export type RecordDownloadFormat = StudentRecordDownloadFormat;
 
 interface StudentRecordDownloadDialogProps {
   busyFormat: StudentRecordDownloadFormat | null;
   error: string | null;
   onClose: () => void;
   onSelect: (format: StudentRecordDownloadFormat) => void;
+  title?: string;
+  description?: string;
 }
 
 const buttonFocus = 'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 focus-visible:ring-offset-2 dark:focus-visible:ring-offset-slate-900';
 
-export function StudentRecordDownloadDialog({ busyFormat, error, onClose, onSelect }: StudentRecordDownloadDialogProps) {
+export function StudentRecordDownloadDialog({
+  busyFormat,
+  error,
+  onClose,
+  onSelect,
+  title,
+  description,
+}: StudentRecordDownloadDialogProps) {
   const busy = busyFormat !== null;
   const id = useId();
   const overlayRef = useRef<HTMLDivElement>(null);
@@ -105,8 +115,8 @@ export function StudentRecordDownloadDialog({ busyFormat, error, onClose, onSele
             <Download aria-hidden="true" size={22} />
           </span>
           <div className="min-w-0 flex-1">
-            <h2 id={`${id}-title`} className="text-xl font-bold tracking-tight text-slate-900 dark:text-white">{uiText('Download student record')}</h2>
-            <p id={`${id}-description`} className="mt-1 text-sm leading-5 text-slate-500 dark:text-slate-400">{uiText("Choose a file type to download this student's admission record.")}</p>
+            <h2 id={`${id}-title`} className="text-xl font-bold tracking-tight text-slate-900 dark:text-white">{title || uiText('Download student record')}</h2>
+            <p id={`${id}-description`} className="mt-1 text-sm leading-5 text-slate-500 dark:text-slate-400">{description || uiText("Choose a file type to download this student's admission record.")}</p>
           </div>
           <button
             ref={closeRef}
@@ -168,3 +178,5 @@ export function StudentRecordDownloadDialog({ busyFormat, error, onClose, onSele
     document.body
   );
 }
+
+export { StudentRecordDownloadDialog as RecordDownloadDialog };

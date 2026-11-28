@@ -1,11 +1,19 @@
 import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from 'react';
-import { Briefcase, Download, Edit2, Eye, FileText, Loader2, Phone, Save, Upload, User, X } from 'lucide-react';
+import { Briefcase, Download, Edit2, Eye, FileText, Loader2, Phone, Printer, Save, Upload, User, X } from 'lucide-react';
 import { useUser } from '../context/UserContext';
 import { uiError, uiText } from '../localization';
 import { getStaffProfile, saveStaffProfile, type StaffProfileDetails } from '../services/staffProfileService';
 import { userService } from '../services/userService';
 import { EthiopianDatePicker } from './EthiopianDatePicker';
 import { ethiopianToGregorianIso } from '../utils/ethiopianCalendar';
+import { exportToExcel } from '../utils/exportUtils';
+import { buildStudentRecordPdf } from '../utils/studentRecordPdf';
+import {
+  buildStaffRecordExportSheet,
+  staffRecordFilename,
+  printStaffRecord,
+} from '../utils/staffRecordExport';
+import { StudentRecordDownloadDialog, type StudentRecordDownloadFormat } from './StudentRecordDownloadDialog';
 
 const inputClass = 'mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 outline-none focus:ring-2 focus:ring-blue-500 dark:border-slate-600 dark:bg-slate-800 dark:text-white';
 const formatValue = (value: unknown) => value === '' || value === undefined || value === null ? uiText('Not provided') : String(value);
@@ -70,10 +78,68 @@ export function StaffProfileEditor({ staff, onSaved, startEditing = false, title
   const [details, setDetails] = useState<StaffProfileDetails | null>(null);
   const [form, setForm] = useState<Form>(() => initialForm(staff));
   const [documentAction, setDocumentAction] = useState('');
+  const [isPrinting, setIsPrinting] = useState(false);
+  const [showDownloadDialog, setShowDownloadDialog] = useState(false);
+  const [busyDownloadFormat, setBusyDownloadFormat] = useState<StudentRecordDownloadFormat | null>(null);
+  const [downloadError, setDownloadError] = useState<string | null>(null);
+  const printControllerRef = useRef<AbortController | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
   const dobId = useId();
   const userId = staff.userId || staff.user_id || staff.id;
   const canEdit = ['school-admin', 'super-admin', 'academic-manager'].includes(role || '');
+
+  useEffect(() => {
+    return () => {
+      printControllerRef.current?.abort();
+      printControllerRef.current = null;
+    };
+  }, []);
+
+  const handlePrint = async () => {
+    if (!record || isPrinting) return;
+    setIsPrinting(true);
+    const controller = new AbortController();
+    printControllerRef.current = controller;
+    try {
+      await printStaffRecord(record, controller.signal);
+    } catch (err: any) {
+      if (err?.name !== 'AbortError') {
+        setError(err?.message || 'Failed to print staff record');
+      }
+    } finally {
+      setIsPrinting(false);
+      printControllerRef.current = null;
+    }
+  };
+
+  const handleSelectDownloadFormat = async (format: StudentRecordDownloadFormat) => {
+    if (!record || busyDownloadFormat) return;
+    setBusyDownloadFormat(format);
+    setDownloadError(null);
+    try {
+      const sheet = buildStaffRecordExportSheet(record);
+      const filename = staffRecordFilename(record);
+      if (format === 'pdf') {
+        const blob = await buildStudentRecordPdf(sheet);
+        const url = URL.createObjectURL(blob);
+        const link = document.createElement('a');
+        link.href = url;
+        link.download = `${filename}.pdf`;
+        link.style.display = 'none';
+        document.body.appendChild(link);
+        link.click();
+        document.body.removeChild(link);
+        setTimeout(() => URL.revokeObjectURL(url), 1000);
+      } else {
+        exportToExcel([sheet], filename);
+      }
+      setShowDownloadDialog(false);
+    } catch (err: any) {
+      setDownloadError(uiError(err?.message || 'Failed to download staff record'));
+    } finally {
+      setBusyDownloadFormat(null);
+    }
+  };
   useEffect(() => { setRecord(staff); }, [staff]);
   useEffect(() => { if (startEditing && canEdit) setEditing(true); }, [startEditing, canEdit]);
   useEffect(() => {
@@ -147,6 +213,30 @@ export function StaffProfileEditor({ staff, onSaved, startEditing = false, title
     <header className="sticky top-0 z-10 flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 bg-white/95 p-6 backdrop-blur-sm dark:border-slate-800 dark:bg-slate-900/95">
       <div><h3 className="text-lg font-extrabold">{uiText(title)}</h3><p className="text-xs font-medium text-slate-500">{uiText('Complete information submitted during system registration')}</p></div>
       <div className="flex items-center gap-2">
+        {!editing && (
+          <>
+            <button
+              type="button"
+              disabled={isPrinting}
+              onClick={handlePrint}
+              className="flex cursor-pointer items-center gap-1.5 rounded-xl border border-slate-200 bg-slate-100 px-3.5 py-2 text-xs font-bold text-slate-700 transition-all hover:bg-slate-200 disabled:opacity-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
+              title={uiText("Print Staff Record")}
+            >
+              {isPrinting ? <Loader2 size={14} className="animate-spin text-blue-600" /> : <Printer size={14} />}
+              {uiText("Print")}
+            </button>
+            <button
+              type="button"
+              disabled={busyDownloadFormat !== null}
+              onClick={() => setShowDownloadDialog(true)}
+              className="flex cursor-pointer items-center gap-1.5 rounded-xl bg-emerald-600 px-3.5 py-2 text-xs font-bold text-white shadow-lg shadow-emerald-500/20 transition-all hover:bg-emerald-700 disabled:opacity-50"
+              title={uiText("Download Staff Record")}
+            >
+              {busyDownloadFormat ? <Loader2 size={14} className="animate-spin text-white" /> : <Download size={14} />}
+              {uiText("Download")}
+            </button>
+          </>
+        )}
         {canEdit && !editing && <button type="button" onClick={() => { setForm(initialForm(record)); setSuccess(''); setEditing(true); }} className="flex cursor-pointer items-center gap-2 rounded-xl bg-blue-600 px-4 py-2 text-xs font-bold text-white shadow-lg shadow-blue-500/20 transition-all hover:bg-blue-700"><Edit2 size={14} />{uiText('Edit Record')}</button>}
         {onClose && <button type="button" disabled={saving} onClick={onClose} aria-label={uiText('Close')} className="rounded-lg p-2 text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800"><X size={20} /></button>}
       </div>
@@ -197,5 +287,21 @@ export function StaffProfileEditor({ staff, onSaved, startEditing = false, title
         <button type="submit" disabled={saving || loading || !details} className="flex cursor-pointer items-center gap-2 rounded-xl bg-emerald-600 px-6 py-2.5 text-xs font-bold text-white shadow-lg shadow-emerald-500/20 transition-all hover:bg-emerald-700 disabled:opacity-50">{saving ? <Loader2 size={15} className="animate-spin" /> : <Save size={15} />}{uiText(saving ? 'Saving Changes...' : 'Save Changes')}</button>
       </div>}
     </div>
+
+    {showDownloadDialog && (
+      <StudentRecordDownloadDialog
+        busyFormat={busyDownloadFormat}
+        error={downloadError}
+        title={uiText("Download staff record")}
+        description={uiText("Choose a file type to download this staff member's profile record.")}
+        onClose={() => {
+          if (!busyDownloadFormat) {
+            setShowDownloadDialog(false);
+            setDownloadError(null);
+          }
+        }}
+        onSelect={handleSelectDownloadFormat}
+      />
+    )}
   </form>;
 }
