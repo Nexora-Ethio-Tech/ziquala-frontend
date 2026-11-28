@@ -113,7 +113,7 @@ export const VPGradeManagement = () => {
   const [submissionSectionFilter, setSubmissionSectionFilter] = useState('all');
   const [submissionPage, setSubmissionPage] = useState(1);
   const [submissionMaxRows, setSubmissionMaxRows] = useState(10);
-  const [unlockWindowDays, setUnlockWindowDays] = useState(60);
+  const [unlockWindowDays, setUnlockWindowDays] = useState(100);
   const [toast, setToast] = useState<{ show: boolean; message: string; type: 'success' | 'error' }>({ show: false, message: '', type: 'success' });
 
   const showToast = (message: string, type: 'success' | 'error') => {
@@ -125,7 +125,7 @@ export const VPGradeManagement = () => {
     fetchGradesAndSections();
     void vicePrincipalService.getGradeSubmissionPolicy()
       .then((policy) => setUnlockWindowDays(policy.unlockWindowDays))
-      .catch(() => setUnlockWindowDays(60));
+      .catch(() => setUnlockWindowDays(100));
   }, []);
 
   useEffect(() => {
