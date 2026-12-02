@@ -1,11 +1,11 @@
 import { uiText, uiError } from "../localization";
 import { useTranslation } from 'react-i18next';
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useMemo } from 'react';
 import { useUser } from '../context/UserContext';
 import { Save, Lock, ArrowLeft, ChevronRight, Users, Loader2, AlertCircle, CheckCircle, Search, X } from 'lucide-react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { Breadcrumbs } from '../components/Breadcrumbs';
-import { getMyClasses, getClassStudents, bulkEnterGrades, getCourseGrades, getGradingConfigsForGrade, submitCourseGrades, getGradeSubmissions, TeacherClass, ClassStudent } from '../services/teacherService';
+import { getMyClasses, getClassStudents, bulkEnterGrades, getCourseGrades, getGradingConfigsForGrade, submitCourseGrades, getGradeSubmissionState, TeacherClass, ClassStudent } from '../services/teacherService';
 import { normalizeGradeForConfig, formatGradeDisplay } from '../utils/gradeUtils';
 import {
   getCurrentECYear,
@@ -31,7 +31,10 @@ export const GradeEntry = () => {
   const { t } = useTranslation();
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
-  const { gradesLocked, gradeSubmissionOpen } = useUser();
+  const { gradesLocked: storedGradesLocked, gradeSubmissionOpen: storedSubmissionOpen } = useUser();
+  const [bypassGradeLock, setBypassGradeLock] = useState(false);
+  const gradesLocked = !bypassGradeLock && storedGradesLocked;
+  const gradeSubmissionOpen = bypassGradeLock || storedSubmissionOpen;
 
   const [classes, setClasses] = useState<TeacherClass[]>([]);
   const [loadingClasses, setLoadingClasses] = useState(true);
@@ -49,7 +52,9 @@ export const GradeEntry = () => {
   const [loadingMethods, setLoadingMethods] = useState(false);
 
   const [scores, setScores] = useState<ScoreMap>({});
-  const [lockedMethods, setLockedMethods] = useState<Set<string>>(new Set());
+  const [storedLockedMethods, setLockedMethods] = useState<Set<string>>(new Set());
+  const lockedMethods = useMemo(() => bypassGradeLock ? new Set<string>() : storedLockedMethods,
+    [bypassGradeLock, storedLockedMethods]);
   const [saving, setSaving] = useState(false);
   const [submittingGrades, setSubmittingGrades] = useState(false);
   const [successMessage, setSuccessMessage] = useState('');
@@ -79,6 +84,7 @@ export const GradeEntry = () => {
     setStudentSearch('');
     setGradingMethods([]);
     setScores({});
+    setBypassGradeLock(false);
     setLockedMethods(new Set());
     setShowSubmitModal(false);
     setSelectedSubmissionMethods(new Set());
@@ -109,10 +115,12 @@ export const GradeEntry = () => {
 
         // Prefill existing grades for this course
         try {
-          const [existing, submissions] = await Promise.all([
+          const [existing, submissionState] = await Promise.all([
             getCourseGrades(courseId, selectedYear, semNum),
-            getGradeSubmissions()
+            getGradeSubmissionState()
           ]);
+          const { submissions } = submissionState;
+          setBypassGradeLock(submissionState.bypassGradeLock);
           const prefill: ScoreMap = {};
           const locks = new Set<string>();
           for (const g of (existing || [])) {
@@ -347,7 +355,9 @@ export const GradeEntry = () => {
       } else {
         setShowSubmitModal(false);
         setSelectedSubmissionMethods(new Set());
-        showSuccess(`${methodsToSubmit.length} assessment${methodsToSubmit.length === 1 ? '' : 's'} submitted and locked successfully.`);
+        showSuccess(bypassGradeLock
+          ? `${methodsToSubmit.length} assessment${methodsToSubmit.length === 1 ? '' : 's'} submitted successfully. You can continue editing.`
+          : `${methodsToSubmit.length} assessment${methodsToSubmit.length === 1 ? '' : 's'} submitted and locked successfully.`);
       }
     } finally {
       setSubmittingGrades(false);
@@ -736,7 +746,9 @@ export const GradeEntry = () => {
             <div className="border-t border-slate-100 bg-slate-50/70 p-6 dark:border-slate-800 dark:bg-slate-950/30">
               <div className="mb-5 flex gap-3 rounded-2xl border border-amber-200 bg-amber-50 p-4 text-amber-800 dark:border-amber-900/50 dark:bg-amber-950/20 dark:text-amber-300">
                 <Lock size={18} className="mt-0.5 shrink-0" />
-                <p className="text-xs font-semibold leading-relaxed">{uiText(" Only the selected assessments will be submitted and locked. All other assessments will remain editable drafts. ")}</p>
+                <p className="text-xs font-semibold leading-relaxed">{uiText(bypassGradeLock
+                  ? 'Only the selected assessments will be submitted. You can continue editing after submission.'
+                  : ' Only the selected assessments will be submitted and locked. All other assessments will remain editable drafts. ')}</p>
               </div>
               <div className="flex flex-col-reverse gap-3 sm:flex-row sm:justify-end">
                 <button

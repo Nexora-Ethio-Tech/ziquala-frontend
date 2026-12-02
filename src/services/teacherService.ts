@@ -310,6 +310,15 @@ export const getGradeSubmissions = async () => {
   return response.data.data;
 };
 
+// Keep getGradeSubmissions' array response compatible with existing callers.
+export const getGradeSubmissionState = async () => {
+  const response = await api.get('/teacher/grade-submissions');
+  return {
+    submissions: response.data.data,
+    bypassGradeLock: response.data.bypassGradeLock === true,
+  };
+};
+
 export const getDepartmentHeads = async () => {
   const response = await api.get('/teacher/department-heads');
   return response.data.data;
